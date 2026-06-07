@@ -1,6 +1,7 @@
 import { useSettings } from '../../context/SettingsContext';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
 import { DoctorStatus } from '../../core/enums';
+import { DAY_NAMES } from '../../core/constants';
 import type { Screen } from '../../types';
 import type { UserModel } from '../../models/user.model';
 
@@ -19,7 +20,12 @@ export function AdminDoctorDetail({ setScreen, doctor, onBack }: Props) {
   const phone     = doctor?.phone          ?? '—';
   const email     = doctor?.email          ?? '—';
   const rating    = doctor?.rating         ?? 0;
-  const days      = doctor?.workDays?.join(' — ') ?? '—';
+  
+  const formattedHours = doctor?.workHoursStart && doctor?.workHoursEnd ? (lang === 'ar' ? ` (من ${doctor.workHoursStart} إلى ${doctor.workHoursEnd})` : ` (from ${doctor.workHoursStart} to ${doctor.workHoursEnd})`) : '';
+  const daysTrans = doctor?.workDays && doctor.workDays.length > 0
+    ? doctor.workDays.map(day => lang === 'ar' ? (DAY_NAMES[day]?.ar || day) : (DAY_NAMES[day]?.en || day)).join(' — ')
+    : '—';
+  const days      = daysTrans !== '—' ? `${daysTrans}${formattedHours}` : '—';
   const bio       = doctor?.bio            ?? '—';
   const avatarSrc = doctor?.imageUrl
     ?? `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0D9BAB&color=fff&size=200`;

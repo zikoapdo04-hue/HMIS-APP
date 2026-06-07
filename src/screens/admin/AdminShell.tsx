@@ -3,9 +3,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useSpecialtyContext } from '../../context/SpecialtyContext';
 import { appointmentService } from '../../services/appointment.service';
+import { notificationService } from '../../services/notification.service';
 import { userService } from '../../services/user.service';
 import { formatDate, formatTime } from '../../utils/timestamp.utils';
-import { AppointmentStatus, DoctorStatus } from '../../core/enums';
+import { AppointmentStatus, DoctorStatus, NotificationType, NotificationPriority } from '../../core/enums';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
 import { SettingsDropdown } from '../../components/SettingsDropdown';
 import type { Screen, PatientInfo } from '../../types';
@@ -68,8 +69,24 @@ function HomeTab({ setScreen }: { setScreen: (s: Screen) => void }) {
   };
 
   const handleConfirm = async (id: string) => {
+    const appt = appointments.find(a => a.id === id);
     await appointmentService.updateStatus(id, AppointmentStatus.Confirmed);
     setAppointments(prev => prev.map(a => a.id === id ? { ...a, status: AppointmentStatus.Confirmed } : a));
+
+    // Notify the patient that their appointment has been confirmed
+    if (appt) {
+      notificationService.send({
+        userId:   appt.patientUserId,
+        title:    lang === 'ar' ? 'تم تأكيد موعدك ✅' : 'Appointment Confirmed ✅',
+        body:     lang === 'ar'
+          ? `تم تأكيد موعدك مع د. ${appt.doctorName} الساعة ${appt.time}`
+          : `Your appointment with Dr. ${appt.doctorName} at ${appt.time} has been confirmed`,
+        type:     NotificationType.Appointment,
+        priority: NotificationPriority.High,
+        entityId: id,
+        route:    'patient-appointments',
+      }).catch(() => { /* silent */ });
+    }
   };
 
   return (
@@ -195,6 +212,7 @@ function PatientsTab({ setScreen, onSelectPatient }: { setScreen: (s: Screen) =>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.18)', borderRadius: RADIUS.lg, padding: '4px 8px 4px 4px', border: '1.5px solid rgba(255,255,255,0.28)' }} dir="rtl">
           <input type="text" placeholder={lang==='ar' ? 'ابحث بالاسم أو الهاتف...' : 'Search by name or phone...'} value={search} onChange={e => setSearch(e.target.value)}
+            className="search-input-white"
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontFamily: FONT.cairo, fontSize: 15, color: 'white', padding: '10px 12px' }} />
           <div style={{ width: 38, height: 38, borderRadius: RADIUS.sm, background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -296,6 +314,7 @@ function DoctorsTab({ setScreen, onSelectDoctor }: { setScreen: (s: Screen) => v
         </div>
         <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.18)', borderRadius: RADIUS.lg, padding: '4px 8px 4px 4px', border: '1.5px solid rgba(255,255,255,0.28)' }} dir="rtl">
           <input type="text" placeholder={lang==='ar' ? 'ابحث بالاسم أو التخصص...' : 'Search by name or specialty...'} value={search} onChange={e => setSearch(e.target.value)}
+            className="search-input-white"
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontFamily: FONT.cairo, fontSize: 15, color: 'white', padding: '10px 12px' }} />
           <div style={{ width: 38, height: 38, borderRadius: RADIUS.sm, background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>

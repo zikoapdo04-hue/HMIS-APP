@@ -3374,20 +3374,23 @@ html, body {
 ══════════════════════════════════════ */
 .admin-search-bar {
   display: flex; align-items: center;
-  background: #E8EEF5; border-radius: 20px;
+  background: linear-gradient(135deg, #0D9BAB, #0B7A87);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 20px;
   padding: 8px 16px; margin-bottom: 24px;
+  box-shadow: 0 4px 12px rgba(13, 155, 171, 0.25);
 }
 .admin-search-icon-btn {
-  background: #178CA1; border: none; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.2); border: none; border-radius: 14px;
   width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
-  color: #1A202C; cursor: pointer;
+  color: white; cursor: pointer;
 }
 .admin-search-input {
   flex: 1; border: none; background: transparent;
   padding: 0 16px; font-family: 'Cairo', sans-serif; font-size: 16px; font-weight: 600;
-  outline: none; color: #4A5568;
+  outline: none; color: white;
 }
-.admin-search-input::placeholder { color: #A0AEC0; }
+.admin-search-input::placeholder { color: rgba(255, 255, 255, 0.85); }
 
 .admin-patients-list {
   display: flex; flex-direction: column; gap: 16px;
@@ -3892,17 +3895,18 @@ html, body {
 
 /* ── ADMIN SEARCH BAR ── */
 .admin-search-bar {
-  background: #f0f8fb;
-  border: 1.5px solid rgba(29,184,200,0.15);
+  background: linear-gradient(135deg, #0D9BAB, #0B7A87);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
   border-radius: 20px;
-  box-shadow: 0 2px 12px rgba(29,184,200,0.07);
+  box-shadow: 0 4px 16px rgba(13, 155, 171, 0.25);
   padding: 8px 14px;
 }
 .admin-search-icon-btn {
-  background: linear-gradient(135deg, #0e7490, #1DB8C8);
-  box-shadow: 0 4px 12px rgba(29,184,200,0.28);
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow: none;
   border-radius: 14px;
   color: #fff;
+  border: none;
 }
 
 /* ── AUTH: input focus glow ── */
@@ -4168,15 +4172,17 @@ button:active { transform: scale(0.97) !important; }
 [data-theme="dark"] .admin-dash-stat-value { color: var(--text-primary); }
 [data-theme="dark"] .admin-dash-stat-label { color: var(--text-muted); }
 [data-theme="dark"] .admin-search-bar {
-  background: var(--card);
-  border-color: var(--card-border);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.15);
 }
 [data-theme="dark"] .admin-search-input {
-  background: var(--input-bg);
-  color: var(--text-primary);
+  color: white;
 }
-[data-theme="dark"] .admin-search-input::placeholder { color: var(--text-muted); }
-[data-theme="dark"] .admin-search-icon-btn { color: var(--text-muted); }
+[data-theme="dark"] .admin-search-input::placeholder { color: rgba(255, 255, 255, 0.6); }
+[data-theme="dark"] .admin-search-icon-btn {
+  color: white;
+  background: rgba(255, 255, 255, 0.1);
+}
 [data-theme="dark"] .admin-patient-card {
   background: var(--card);
   border-color: var(--card-border);
@@ -4238,3 +4244,22 @@ button:active { transform: scale(0.97) !important; }
   color: var(--text-primary);
   border-color: var(--card-border);
 }
+
+/* ── Search Box White Placeholder Class ── */
+.search-input-white::placeholder {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+.search-input-white::-webkit-input-placeholder {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+.search-input-white::-moz-placeholder {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+.search-input-white:-ms-input-placeholder {
+  color: #ffffff !important;
+  opacity: 1 !important;
+}
+

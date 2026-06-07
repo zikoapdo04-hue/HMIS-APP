@@ -44,3 +44,16 @@ export type CollectionName = typeof COLLECTIONS[keyof typeof COLLECTIONS]
 
 // Screen transition delay — single source of truth
 export const SCREEN_TRANSITION_MS = 180
+
+export const DAY_NAMES: Record<string, { ar: string; en: string }> = {
+  'Saturday':  { ar: 'السبت', en: 'Saturday' },
+  'Sunday':    { ar: 'الأحد', en: 'Sunday' },
+  'Monday':    { ar: 'الاثنين', en: 'Monday' },
+  'Tuesday':   { ar: 'الثلاثاء', en: 'Tuesday' },
+  'Wednesday': { ar: 'الأربعاء', en: 'Wednesday' },
+  'Thursday':  { ar: 'الخميس', en: 'Thursday' },
+  'Friday':    { ar: 'الجمعة', en: 'Friday' },
+};
+
+export const DAYS_LIST = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+

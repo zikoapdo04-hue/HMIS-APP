@@ -1,5 +1,6 @@
 import { useSettings } from '../../context/SettingsContext';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
+import { DAY_NAMES } from '../../core/constants';
 import type { Screen } from '../../types';
 
 export interface DoctorInfo {
@@ -10,6 +11,9 @@ export interface DoctorInfo {
   phone:     string;
   address?:  string;
   avatar?:   string;
+  workDays?: string[];
+  workHoursStart?: string | null;
+  workHoursEnd?: string | null;
 }
 
 interface Props { setScreen: (s: Screen) => void; onBack?: () => void; doctor: DoctorInfo | null }
@@ -105,6 +109,26 @@ export function DoctorDetail({ setScreen, onBack, doctor }: Props) {
               <p style={{ fontFamily: FONT.cairo, fontSize: 15, fontWeight: 700, color: COLORS.textPrimary, margin: 0 }}>{doctor.specialty}</p>
             </div>
           </div>
+
+          {/* Working Days & Hours */}
+          {doctor.workDays && doctor.workDays.length > 0 && (
+            <div style={{ background: COLORS.card, border: `1.5px solid ${COLORS.cardBorder}`, borderRadius: RADIUS.xl, padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 14, boxShadow: SHADOWS.card }}>
+              <div style={{ width: 44, height: 44, borderRadius: RADIUS.md, background: COLORS.successLight, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={COLORS.success} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+              </div>
+              <div>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 12, color: COLORS.textMuted, margin: '0 0 2px', fontWeight: 600 }}>{lang === 'ar' ? 'أيام وساعات العمل' : 'Working Days & Hours'}</p>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 15, fontWeight: 700, color: COLORS.textPrimary, margin: 0 }}>
+                  {doctor.workDays.map(day => lang === 'ar' ? (DAY_NAMES[day]?.ar || day) : (DAY_NAMES[day]?.en || day)).join(' — ')}
+                  {doctor.workHoursStart && doctor.workHoursEnd && (
+                    lang === 'ar' ? ` (من ${doctor.workHoursStart} إلى ${doctor.workHoursEnd})` : ` (from ${doctor.workHoursStart} to ${doctor.workHoursEnd})`
+                  )}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

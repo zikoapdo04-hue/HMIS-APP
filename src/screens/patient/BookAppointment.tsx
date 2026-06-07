@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Timestamp } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { appointmentService } from '../../services/appointment.service';
-import { AppointmentStatus, UserRole } from '../../core/enums';
+import { notificationService } from '../../services/notification.service';
+import { AppointmentStatus, UserRole, NotificationType, NotificationPriority } from '../../core/enums';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
 import type { Screen } from '../../types';
 import type { DoctorInfo } from './DoctorDetail';
@@ -21,13 +22,29 @@ export function BookAppointment({ setScreen, onBack, doctor }: Props) {
   const [error, setError]               = useState('');
   const [takenSlots, setTakenSlots]     = useState<Set<string>>(new Set());
 
+  // Build a date key "YYYY-M-D" for today — used to scope slot locks to a single day.
+  // Slots automatically unlock the next day because the key always reflects today.
+  const today   = new Date();
+  const todayKey = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`;
+
+  // Subscribe to real-time slot availability from Firestore.
+  // Any appointment (non-cancelled) for this doctor on today's date blocks that slot.
+  useEffect(() => {
+    if (!doctor?.uid) return;
+    const unsub = appointmentService.subscribeToTakenSlots(
+      doctor.uid,
+      todayKey,
+      setTakenSlots,
+    );
+    return unsub;
+  }, [doctor?.uid, todayKey]);
+
   const DOCTOR_NAME = doctor?.name      ?? '—';
   const SPECIALTY   = doctor?.specialty ?? '—';
   const RATING      = doctor?.rating    ?? 0;
   const avatarSrc   = doctor?.avatar
     ?? `https://ui-avatars.com/api/?name=${encodeURIComponent(DOCTOR_NAME)}&background=0D9BAB&color=fff`;
 
-  const today   = new Date();
   const dateStr = today.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
 
   const handleConfirm = async () => {
@@ -40,7 +57,7 @@ export function BookAppointment({ setScreen, onBack, doctor }: Props) {
       const apptDate = new Date(today);
       apptDate.setHours(hours, m, 0, 0);
 
-      await appointmentService.create({
+      const appointmentId = await appointmentService.create({
         patientId: user.id, patientUserId: user.id, patientName: user.name,
         patientPhone: user.phone, patientImageUrl: user.imageUrl ?? null,
         doctorId: doctor.uid, doctorName: DOCTOR_NAME, doctorSpecialty: SPECIALTY,
@@ -52,7 +69,20 @@ export function BookAppointment({ setScreen, onBack, doctor }: Props) {
         updatedAt: Timestamp.fromDate(new Date()), attachments: [],
       });
 
-      setTakenSlots(prev => new Set(prev).add(selectedTime));
+      // Notify the doctor about the new booking
+      notificationService.send({
+        userId:   doctor.uid,
+        title:    lang === 'ar' ? 'حجز موعد جديد 📅' : 'New Appointment Booked 📅',
+        body:     lang === 'ar'
+          ? `قام ${user.name} بحجز موعد الساعة ${selectedTime}`
+          : `${user.name} booked an appointment at ${selectedTime}`,
+        type:     NotificationType.Appointment,
+        priority: NotificationPriority.High,
+        entityId: appointmentId,
+        route:    'doctor-home',
+      }).catch(() => { /* silent — booking already succeeded */ });
+
+      // takenSlots will auto-update via Firestore subscription after booking
       setScreen('booking-success');
     } catch {
       setError(lang === 'ar' ? 'حدث خطأ، يرجى المحاولة مجدداً' : 'An error occurred, please try again');
@@ -135,18 +165,31 @@ export function BookAppointment({ setScreen, onBack, doctor }: Props) {
                   key={t}
                   onClick={() => !taken && setSelectedTime(t)}
                   disabled={taken}
+                  title={taken ? (lang === 'ar' ? 'هذا الموعد محجوز' : 'This slot is booked') : undefined}
                   style={{
-                    padding: '10px 4px', border: 'none', borderRadius: RADIUS.md,
-                    fontFamily: FONT.inter, fontSize: 12, fontWeight: 700, cursor: taken ? 'not-allowed' : 'pointer',
-                    background: taken ? '#F1F5F9' : active ? COLORS.primary : COLORS.inputBg,
-                    color: taken ? COLORS.textMuted : active ? 'white' : COLORS.textSec,
+                    padding: '10px 4px', border: taken ? '1.5px solid #FCA5A5' : '1.5px solid transparent',
+                    borderRadius: RADIUS.md,
+                    fontFamily: FONT.inter, fontSize: 11, fontWeight: 700,
+                    cursor: taken ? 'not-allowed' : 'pointer',
+                    background: taken ? '#FEE2E2' : active ? COLORS.primary : COLORS.inputBg,
+                    color: taken ? '#DC2626' : active ? 'white' : COLORS.textSec,
                     boxShadow: active ? SHADOWS.btn : 'none',
-                    opacity: taken ? 0.5 : 1,
+                    opacity: taken ? 0.85 : 1,
                     transition: 'all 0.18s',
-                    textDecoration: taken ? 'line-through' : 'none',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 2,
                   }}
                 >
-                  {t}
+                  {taken && (
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="#DC2626">
+                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                    </svg>
+                  )}
+                  <span style={{ textDecoration: taken ? 'line-through' : 'none' }}>{t}</span>
                 </button>
               );
             })}

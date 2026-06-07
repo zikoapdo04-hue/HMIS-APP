@@ -68,6 +68,45 @@ export class AppointmentService extends DatabaseService<AppointmentModel> {
       appts => onData(appts.sort(byDateDesc)),
     )
   }
+
+  subscribeByDoctor(doctorId: string, onData: (appointments: AppointmentModel[]) => void) {
+    return this.subscribeToQuery(
+      [where('doctorId', '==', doctorId)],
+      appts => onData(appts.sort(byDateAsc)),
+    )
+  }
+
+  /**
+   * Real-time subscription that returns the set of time strings already booked
+   * for a given doctor on a specific calendar day.
+   *
+   * @param doctorId  – Firestore doctor UID
+   * @param dateKey   – "YYYY-M-D" string representing the target day
+   * @param onData    – callback receiving a Set<string> of taken time slots
+   *
+   * Slots auto-reset the next day because the date comparison always uses the
+   * current day — no cleanup / cron job required.
+   */
+  subscribeToTakenSlots(
+    doctorId: string,
+    dateKey: string,
+    onData: (taken: Set<string>) => void,
+  ) {
+    return this.subscribeToQuery(
+      [where('doctorId', '==', doctorId)],
+      appts => {
+        const taken = new Set<string>()
+        for (const appt of appts) {
+          if (appt.status === AppointmentStatus.Cancelled) continue
+          if (!appt.date?.toDate) continue
+          const d = appt.date.toDate()
+          const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+          if (key === dateKey) taken.add(appt.time)
+        }
+        onData(taken)
+      },
+    )
+  }
 }
 
 export const appointmentService = new AppointmentService()

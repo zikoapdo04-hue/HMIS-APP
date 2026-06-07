@@ -33,7 +33,18 @@ export function Clinics({ setScreen, onBack, onSelectDoctor, specialty }: Props)
   })();
 
   const handleSelect = (dr: UserModel) => {
-    const info: DoctorInfo = { uid: dr.id, name: dr.name, specialty: getSpecialtyName(dr.specialty), rating: dr.rating ?? 0, phone: dr.phone, address: dr.hospitalAddress ?? '', avatar: dr.imageUrl ?? undefined };
+    const info: DoctorInfo = {
+      uid: dr.id,
+      name: dr.name,
+      specialty: getSpecialtyName(dr.specialty),
+      rating: dr.rating ?? 0,
+      phone: dr.phone,
+      address: dr.hospitalAddress ?? '',
+      avatar: dr.imageUrl ?? undefined,
+      workDays: dr.workDays,
+      workHoursStart: dr.workHoursStart,
+      workHoursEnd: dr.workHoursEnd
+    };
     onSelectDoctor?.(info);
     setScreen('doctor-detail');
   };
@@ -67,6 +78,7 @@ export function Clinics({ setScreen, onBack, onSelectDoctor, specialty }: Props)
             placeholder={lang === 'ar' ? 'ابحث باسم الطبيب...' : 'Search by doctor name...'}
             value={search}
             onChange={e => setSearch(e.target.value)}
+            className="search-input-white"
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontFamily: FONT.cairo, fontSize: 15, color: 'white', padding: '10px 12px' }}
           />
           <div style={{ width: 40, height: 40, borderRadius: RADIUS.sm, background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>

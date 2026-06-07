@@ -1,11 +1,42 @@
-import { orderBy, where } from 'firebase/firestore'
+import { orderBy, where, serverTimestamp } from 'firebase/firestore'
 import { DatabaseService } from './database.service'
 import { COLLECTIONS } from '../core/constants'
+import { NotificationType, NotificationPriority } from '../core/enums'
 import type { NotificationModel } from '../models/notification.model'
 
 export class NotificationService extends DatabaseService<NotificationModel> {
   constructor() {
     super(COLLECTIONS.NOTIFICATIONS)
+  }
+
+  /**
+   * Convenience method — creates a fully-formed notification document.
+   * Callers only need to supply the meaningful fields; boilerplate defaults
+   * (isRead, isDeleted, groupKey, payload) are filled in automatically.
+   */
+  send(params: {
+    userId:   string
+    title:    string
+    body:     string
+    type:     NotificationType
+    priority: NotificationPriority
+    entityId?: string | null
+    route?:    string | null
+  }): Promise<string> {
+    return this.create({
+      userId:    params.userId,
+      title:     params.title,
+      body:      params.body,
+      type:      params.type,
+      priority:  params.priority,
+      entityId:  params.entityId  ?? null,
+      route:     params.route     ?? null,
+      isRead:    false,
+      isDeleted: false,
+      groupKey:  null,
+      payload:   null,
+      createdAt: serverTimestamp(),
+    })
   }
 
   getForUser(userId: string): Promise<NotificationModel[]> {

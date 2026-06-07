@@ -2,14 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { appointmentService } from '../../services/appointment.service';
+import { notificationService } from '../../services/notification.service';
 import { storageService } from '../../services/storage.service';
 import { userService } from '../../services/user.service';
 import { formatDate, formatTime } from '../../utils/timestamp.utils';
-import { AppointmentStatus } from '../../core/enums';
+import { AppointmentStatus, NotificationType, NotificationPriority } from '../../core/enums';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
 import { SettingsDropdown } from '../../components/SettingsDropdown';
 import type { Screen, PatientInfo } from '../../types';
 import type { AppointmentModel } from '../../models/appointment.model';
+import { DAY_NAMES, DAYS_LIST } from '../../core/constants';
 
 type Tab = 'home' | 'records' | 'profile';
 
@@ -35,14 +37,38 @@ function HomeTab({ onSelectPatient, setScreen }: { onSelectPatient: (p: PatientI
   const { user } = useAuth();
   const { lang } = useSettings();
   const STATUS_MAP = getStatusMap(lang);
-  const [appts, setAppts]   = useState<AppointmentModel[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [appts, setAppts]         = useState<AppointmentModel[]>([]);
+  const [loading, setLoading]     = useState(true);
+  const [recordsCount, setRecordsCount] = useState(0);
 
+  // Today's appointments (real-time) — used for the list and Today's Appts / Pending counts
   useEffect(() => {
     if (!user) return;
     const unsub = appointmentService.subscribeToTodayForDoctor(user.id, data => {
       setAppts(data);
       setLoading(false);
+    });
+    return unsub;
+  }, [user]);
+
+  // All doctor appointments (real-time) — used to derive the Completed/Records count
+  // Uses the same filter as the Records tab so both numbers always match.
+  useEffect(() => {
+    if (!user) return;
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const unsub = appointmentService.subscribeByDoctor(user.id, all => {
+      const count = all.filter(a => {
+        if (
+          a.status === AppointmentStatus.Completed ||
+          a.status === AppointmentStatus.Cancelled ||
+          a.status === AppointmentStatus.NoShow
+        ) return true;
+        const apptDate = a.date?.toDate?.() ?? new Date(0);
+        return apptDate < todayStart;
+      }).length;
+      setRecordsCount(count);
     });
     return unsub;
   }, [user]);
@@ -57,8 +83,22 @@ function HomeTab({ onSelectPatient, setScreen }: { onSelectPatient: (p: PatientI
 
   const handleConfirm = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
+    const appt = appts.find(a => a.id === id);
     await appointmentService.updateStatus(id, AppointmentStatus.Confirmed);
     setAppts(prev => prev.map(a => a.id === id ? { ...a, status: AppointmentStatus.Confirmed } : a));
+
+    // Notify the patient that the doctor confirmed their appointment
+    if (appt) {
+      notificationService.send({
+        userId:   appt.patientUserId,
+        title:    'تم تأكيد موعدك ✅',
+        body:     `قام د. ${user?.name ?? 'الطبيب'} بتأكيد موعدك الساعة ${appt.time}`,
+        type:     NotificationType.Appointment,
+        priority: NotificationPriority.High,
+        entityId: id,
+        route:    'patient-appointments',
+      }).catch(() => { /* silent */ });
+    }
   };
 
   const today = new Date().toLocaleDateString(lang==='ar' ? 'ar-EG' : 'en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -88,7 +128,7 @@ function HomeTab({ onSelectPatient, setScreen }: { onSelectPatient: (p: PatientI
         <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
           {[
             { label: lang==='ar' ? 'مواعيد اليوم'  : "Today's Appts",  value: appts.length },
-            { label: lang==='ar' ? 'مكتملة'         : 'Completed',      value: appts.filter(a => a.status === AppointmentStatus.Completed).length },
+            { label: lang==='ar' ? 'مكتملة'         : 'Completed',      value: recordsCount },
             { label: lang==='ar' ? 'قيد الانتظار' : 'Pending',         value: appts.filter(a => a.status === AppointmentStatus.Pending || a.status === AppointmentStatus.Confirmed).length },
           ].map((s, i) => (
             <div key={i} style={{ flex: 1, background: 'rgba(255,255,255,0.18)', borderRadius: RADIUS.md, padding: '12px 8px', textAlign: 'center', backdropFilter: 'blur(8px)', border: '1px solid rgba(255,255,255,0.25)' }}>
@@ -219,6 +259,7 @@ function RecordsTab({ onSelectPatient, setScreen }: { onSelectPatient: (p: Patie
           <input
             type="text" placeholder={lang==='ar' ? 'ابحث باسم المريض...' : 'Search by patient name...'} value={search}
             onChange={e => setSearch(e.target.value)}
+            className="search-input-white"
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontFamily: FONT.cairo, fontSize: 15, color: 'white', padding: '10px 12px' }}
           />
           <div style={{ width: 38, height: 38, borderRadius: RADIUS.sm, background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
@@ -290,8 +331,21 @@ function ProfileTab({ setScreen }: { setScreen: (s: Screen) => void }) {
   const { lang } = useSettings();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
-  const [modal, setModal]         = useState<'none' | 'viewer' | 'menu'>('none');
+  const [modal, setModal]         = useState<'none' | 'viewer' | 'menu' | 'editHours'>('none');
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+
+  const [selectedDays, setSelectedDays] = useState<string[]>([]);
+  const [hoursStart, setHoursStart] = useState<string>('09:00');
+  const [hoursEnd, setHoursEnd] = useState<string>('17:00');
+  const [savingHours, setSavingHours] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setSelectedDays(user.workDays || []);
+      setHoursStart(user.workHoursStart || '09:00');
+      setHoursEnd(user.workHoursEnd || '17:00');
+    }
+  }, [user]);
 
   const name      = user?.name           ?? '—';
   const specialty = user?.specialty      ?? '—';
@@ -300,7 +354,13 @@ function ProfileTab({ setScreen }: { setScreen: (s: Screen) => void }) {
   const phone     = user?.phone          ?? '—';
   const email     = user?.email          ?? '—';
   const rating    = user?.rating         ?? 0;
-  const days      = user?.workDays?.join(' — ') ?? '—';
+
+  const formattedHours = user?.workHoursStart && user?.workHoursEnd ? (lang === 'ar' ? ` (من ${user.workHoursStart} إلى ${user.workHoursEnd})` : ` (from ${user.workHoursStart} to ${user.workHoursEnd})`) : '';
+  const daysTrans = user?.workDays && user.workDays.length > 0
+    ? user.workDays.map(day => lang === 'ar' ? (DAY_NAMES[day]?.ar || day) : (DAY_NAMES[day]?.en || day)).join(' — ')
+    : '—';
+  const daysVal   = daysTrans !== '—' ? `${daysTrans}${formattedHours}` : '—';
+
   const avatarSrc = user?.imageUrl
     ?? `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}&background=0D9BAB&color=fff&size=260`;
 
@@ -321,11 +381,40 @@ function ProfileTab({ setScreen }: { setScreen: (s: Screen) => void }) {
     setScreen('login');
   };
 
+  const handleSaveHours = async () => {
+    if (!user) return;
+    setSavingHours(true);
+    try {
+      await userService.update(user.id, {
+        workDays: selectedDays,
+        workHoursStart: hoursStart || null,
+        workHoursEnd: hoursEnd || null,
+      });
+      updateUser({
+        workDays: selectedDays,
+        workHoursStart: hoursStart || null,
+        workHoursEnd: hoursEnd || null,
+      });
+      setModal('none');
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setSavingHours(false);
+    }
+  };
+
   const infoRows = [
     { label: lang==='ar' ? 'التخصص'    : 'Specialty',  value: specialty, icon: <svg width="18" height="18" viewBox="0 0 24 24" fill={COLORS.primary}><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 3c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm7 13H5v-.23c0-.62.28-1.2.76-1.58C7.47 15.82 9.64 15 12 15s4.53.82 6.24 2.19c.48.38.76.97.76 1.58V19z"/></svg>, bg: COLORS.primaryLight },
     { label: lang==='ar' ? 'المستشفى'  : 'Hospital',   value: hospital,  icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7C3AED" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>, bg: '#EDE9FE' },
     { label: lang==='ar' ? 'العنوان'   : 'Address',    value: address,   icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D97706" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>, bg: '#FEF3C7' },
-    { label: lang==='ar' ? 'أيام العمل' : 'Work Days',  value: days,     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={COLORS.success} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>, bg: COLORS.successLight },
+    {
+      label: lang==='ar' ? 'أيام وساعات العمل' : 'Working Days & Hours',
+      value: daysVal,
+      icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={COLORS.success} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>,
+      bg: COLORS.successLight,
+      isEditable: true,
+      onClick: () => setModal('editHours')
+    },
     { label: lang==='ar' ? 'الهاتف'    : 'Phone',      value: phone,     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill={COLORS.primary}><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>, bg: COLORS.primaryLight },
     { label: lang==='ar' ? 'البريد'    : 'Email',      value: email,     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={COLORS.primary} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>, bg: COLORS.primaryLight },
   ];
@@ -408,17 +497,54 @@ function ProfileTab({ setScreen }: { setScreen: (s: Screen) => void }) {
 
       {/* Info fields */}
       <div style={{ padding: '20px 16px', display: 'flex', flexDirection: 'column', gap: 10 }} dir="rtl">
-        {infoRows.map((row, i) => (
-          <div key={i} style={{ background: COLORS.card, border: `1.5px solid ${COLORS.cardBorder}`, borderRadius: RADIUS.xl, padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 14, boxShadow: SHADOWS.card }}>
-            <div style={{ width: 42, height: 42, borderRadius: RADIUS.md, background: row.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              {row.icon}
+        {infoRows.map((row, i) => {
+          const isEditable = 'isEditable' in row && row.isEditable;
+          const onClick = 'onClick' in row ? row.onClick : undefined;
+          return (
+            <div
+              key={i}
+              onClick={onClick}
+              style={{
+                background: COLORS.card,
+                border: `1.5px solid ${COLORS.cardBorder}`,
+                borderRadius: RADIUS.xl,
+                padding: '14px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 14,
+                boxShadow: SHADOWS.card,
+                cursor: isEditable ? 'pointer' : 'default',
+                transition: 'all 0.2s ease-in-out',
+              }}
+              onMouseEnter={isEditable ? e => {
+                e.currentTarget.style.transform = 'translateY(-2px)';
+                e.currentTarget.style.boxShadow = SHADOWS.cardHov;
+                e.currentTarget.style.borderColor = COLORS.primary;
+              } : undefined}
+              onMouseLeave={isEditable ? e => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.boxShadow = SHADOWS.card;
+                e.currentTarget.style.borderColor = COLORS.cardBorder;
+              } : undefined}
+            >
+              <div style={{ width: 42, height: 42, borderRadius: RADIUS.md, background: row.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                {row.icon}
+              </div>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 12, color: COLORS.textMuted, margin: '0 0 2px', fontWeight: 600 }}>{row.label}</p>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 15, fontWeight: 700, color: COLORS.textPrimary, margin: 0 }}>{row.value}</p>
+              </div>
+              {isEditable && (
+                <div style={{ marginLeft: '4px', display: 'flex', alignItems: 'center', color: COLORS.textMuted }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                    <path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                  </svg>
+                </div>
+              )}
             </div>
-            <div style={{ flex: 1 }}>
-              <p style={{ fontFamily: FONT.cairo, fontSize: 12, color: COLORS.textMuted, margin: '0 0 2px', fontWeight: 600 }}>{row.label}</p>
-              <p style={{ fontFamily: FONT.cairo, fontSize: 15, fontWeight: 700, color: COLORS.textPrimary, margin: 0 }}>{row.value}</p>
-            </div>
-          </div>
-        ))}
+          );
+        })}
 
         {/* Logout */}
         <button
@@ -433,6 +559,158 @@ function ProfileTab({ setScreen }: { setScreen: (s: Screen) => void }) {
           {lang==='ar' ? 'تسجيل الخروج' : 'Logout'}
         </button>
       </div>
+
+      {/* Edit hours modal */}
+      {modal === 'editHours' && (
+        <div onClick={() => setModal('none')} style={{ position: 'fixed', inset: 0, zIndex: 900, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 440, background: COLORS.card, borderRadius: RADIUS.xl, padding: '24px', display: 'flex', flexDirection: 'column', gap: 20, boxShadow: '0 10px 30px rgba(0,0,0,0.15)' }} dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+            
+            <p style={{ fontFamily: FONT.cairo, fontSize: 20, fontWeight: 800, color: COLORS.textPrimary, margin: 0, textAlign: 'center' }}>
+              {lang === 'ar' ? 'تعديل أيام وساعات العمل' : 'Edit Work Days & Hours'}
+            </p>
+
+            {/* Days selection */}
+            <div>
+              <p style={{ fontFamily: FONT.cairo, fontSize: 14, fontWeight: 700, color: COLORS.textSec, margin: '0 0 10px' }}>
+                {lang === 'ar' ? 'أيام العمل' : 'Work Days'}
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {DAYS_LIST.map(day => {
+                  const isSelected = selectedDays.includes(day);
+                  const nameAr = DAY_NAMES[day]?.ar || day;
+                  const nameEn = DAY_NAMES[day]?.en || day;
+                  return (
+                    <button
+                      key={day}
+                      onClick={() => {
+                        setSelectedDays(prev =>
+                          prev.includes(day)
+                            ? prev.filter(d => d !== day)
+                            : [...prev, day]
+                        );
+                      }}
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: RADIUS.pill,
+                        fontFamily: FONT.cairo,
+                        fontSize: 13,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: isSelected ? `1.5px solid ${COLORS.primary}` : `1.5px solid ${COLORS.cardBorder}`,
+                        background: isSelected ? COLORS.primary : COLORS.card,
+                        color: isSelected ? 'white' : COLORS.textSec,
+                        transition: 'all 0.18s',
+                      }}
+                    >
+                      {lang === 'ar' ? nameAr : nameEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hours selection */}
+            <div style={{ display: 'flex', gap: 16 }}>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 14, fontWeight: 700, color: COLORS.textSec, margin: '0 0 8px' }}>
+                  {lang === 'ar' ? 'وقت البدء' : 'Start Time'}
+                </p>
+                <input
+                  type="time"
+                  value={hoursStart}
+                  onChange={e => setHoursStart(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '12px 14px',
+                    borderRadius: RADIUS.md,
+                    border: `1.5px solid ${COLORS.cardBorder}`,
+                    background: COLORS.bg,
+                    color: COLORS.textPrimary,
+                    fontFamily: FONT.inter,
+                    fontSize: 15,
+                    fontWeight: 600,
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <p style={{ fontFamily: FONT.cairo, fontSize: 14, fontWeight: 700, color: COLORS.textSec, margin: '0 0 8px' }}>
+                  {lang === 'ar' ? 'وقت الانتهاء' : 'End Time'}
+                </p>
+                <input
+                  type="time"
+                  value={hoursEnd}
+                  onChange={e => setHoursEnd(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '12px 14px',
+                    borderRadius: RADIUS.md,
+                    border: `1.5px solid ${COLORS.cardBorder}`,
+                    background: COLORS.bg,
+                    color: COLORS.textPrimary,
+                    fontFamily: FONT.inter,
+                    fontSize: 15,
+                    fontWeight: 600,
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Action buttons */}
+            <div style={{ display: 'flex', gap: 12, marginTop: 8 }}>
+              <button
+                onClick={() => setModal('none')}
+                disabled={savingHours}
+                style={{
+                  flex: 1,
+                  padding: '14px',
+                  background: COLORS.card,
+                  color: COLORS.textPrimary,
+                  border: `1.5px solid ${COLORS.cardBorder}`,
+                  borderRadius: RADIUS.md,
+                  fontFamily: FONT.cairo,
+                  fontSize: 15,
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                onClick={handleSaveHours}
+                disabled={savingHours}
+                style={{
+                  flex: 1,
+                  padding: '14px',
+                  background: GRADIENTS.primarySm,
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: RADIUS.md,
+                  fontFamily: FONT.cairo,
+                  fontSize: 15,
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  boxShadow: SHADOWS.btn
+                }}
+              >
+                {savingHours ? (
+                  <div style={{ width: 18, height: 18, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: RADIUS.full, animation: 'spin 0.7s linear infinite' }} />
+                ) : (
+                  lang === 'ar' ? 'حفظ' : 'Save'
+                )}
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -5,9 +5,10 @@ import { useSpecialtyContext } from '../../context/SpecialtyContext';
 import { storageService } from '../../services/storage.service';
 import { userService } from '../../services/user.service';
 import { appointmentService } from '../../services/appointment.service';
+import { notificationService } from '../../services/notification.service';
 import { medicalRecordService } from '../../services/medical-record.service';
 import { formatDate, formatTime } from '../../utils/timestamp.utils';
-import { AppointmentStatus } from '../../core/enums';
+import { AppointmentStatus, NotificationType, NotificationPriority } from '../../core/enums';
 import { HMISGlobe, HMISShieldLogo } from '../../components/Icons';
 import { SettingsDropdown } from '../../components/SettingsDropdown';
 import { COLORS, GRADIENTS, SHADOWS, RADIUS, FONT } from '../../core/theme';
@@ -173,7 +174,18 @@ function SearchTab({ onSelectDoctor }: { onSelectDoctor: (d: DoctorInfo) => void
     : allDocs;
 
   const handleSelect = (d: UserModel) => {
-    onSelectDoctor({ uid: d.id, name: d.name, specialty: getSpecialtyName(d.specialty), rating: d.rating ?? 0, phone: d.phone, address: d.hospitalAddress ?? '', avatar: d.imageUrl ?? undefined });
+    onSelectDoctor({
+      uid: d.id,
+      name: d.name,
+      specialty: getSpecialtyName(d.specialty),
+      rating: d.rating ?? 0,
+      phone: d.phone,
+      address: d.hospitalAddress ?? '',
+      avatar: d.imageUrl ?? undefined,
+      workDays: d.workDays,
+      workHoursStart: d.workHoursStart,
+      workHoursEnd: d.workHoursEnd
+    });
   };
 
   return (
@@ -183,6 +195,7 @@ function SearchTab({ onSelectDoctor }: { onSelectDoctor: (d: DoctorInfo) => void
         <h2 style={{ fontFamily: FONT.cairo, fontSize: 22, fontWeight: 800, color: 'white', margin: '0 0 14px', textAlign: 'right' }}>{lang === 'ar' ? 'ابحث عن طبيب' : 'Search Doctors'}</h2>
         <div style={{ display: 'flex', alignItems: 'center', background: 'rgba(255,255,255,0.18)', borderRadius: RADIUS.lg, padding: '4px 8px 4px 4px', border: '1.5px solid rgba(255,255,255,0.28)' }} dir="rtl">
           <input type="text" placeholder={lang === 'ar' ? 'اسم الطبيب أو التخصص...' : 'Doctor name or specialty...'} value={query} onChange={e => setQuery(e.target.value)}
+            className="search-input-white"
             style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontFamily: FONT.cairo, fontSize: 15, color: 'white', padding: '10px 12px' }} />
           <div style={{ width: 36, height: 36, borderRadius: RADIUS.sm, background: 'rgba(255,255,255,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -239,6 +252,7 @@ function AppointmentsTab({ setScreen }: { setScreen: (s: Screen) => void }) {
   const { lang } = useSettings();
   const [appointments, setAppointments] = useState<AppointmentModel[]>([]);
   const [loading, setLoading] = useState(true);
+  const reminderTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   useEffect(() => {
     if (!user) return;
@@ -248,6 +262,49 @@ function AppointmentsTab({ setScreen }: { setScreen: (s: Screen) => void }) {
     });
     return unsub;
   }, [user]);
+
+  // ── Schedule a 30-minute reminder for each upcoming appointment ──
+  useEffect(() => {
+    if (!user || appointments.length === 0) return;
+
+    // Clear any previously scheduled timers
+    reminderTimers.current.forEach(clearTimeout);
+    reminderTimers.current = [];
+
+    const THIRTY_MIN_MS = 30 * 60 * 1000;
+    const now = Date.now();
+
+    appointments.forEach(appt => {
+      if (!appt.date?.toMillis) return;
+      const apptMs = appt.date.toMillis();
+      const msUntilReminder = apptMs - THIRTY_MIN_MS - now;
+
+      // Only schedule if the reminder time is still in the future
+      if (msUntilReminder <= 0) return;
+
+      const timerId = setTimeout(() => {
+        notificationService.send({
+          userId:   user.id,
+          title:    lang === 'ar' ? 'تذكير بموعدك ⏰' : 'Appointment Reminder ⏰',
+          body:     lang === 'ar'
+            ? `لديك موعد مع د. ${appt.doctorName} خلال 30 دقيقة الساعة ${appt.time}`
+            : `Your appointment with Dr. ${appt.doctorName} is in 30 minutes at ${appt.time}`,
+          type:     NotificationType.Reminder,
+          priority: NotificationPriority.High,
+          entityId: appt.id,
+          route:    'patient-appointments',
+        }).catch(() => { /* silent */ });
+      }, msUntilReminder);
+
+      reminderTimers.current.push(timerId);
+    });
+
+    // Clear all timers on cleanup
+    return () => {
+      reminderTimers.current.forEach(clearTimeout);
+      reminderTimers.current = [];
+    };
+  }, [appointments, user, lang]);
 
   return (
     <>
